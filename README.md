@@ -65,7 +65,7 @@ export OPENAI_API_KEY=sk-...
 ```
 
 ## 5. Create the minimal RAG script (one file)
-Create a file named rag_simple.py at the repo root and paste this:
+Create a file named 'rag_simple.py' at the repo root and paste this:
 
 ```python
 import os, time, glob, json
