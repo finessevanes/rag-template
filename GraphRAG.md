@@ -1,15 +1,39 @@
 # Phase 2: GraphRAG (Entity/Relationship Retrieval)
 
-**Why**: When questions depend on relationships (ownership, dependencies, timelines).
+**Why**: When questions depend on relationships (pod membership, predator-prey, migration patterns, social structures).
 
 Add folders
 ```bash
 mkdir -p infra/neo4j scripts/graph
 ```
 
-## Quickstart
+## Setup
 
-Run Neo4j (Desktop or Aura). Save `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`.
+### 1. Install Dependencies
+
+Create `requirements-graph.txt`:
+```
+neo4j>=5.14.0
+openai>=1.3.0
+python-dotenv>=1.0.0
+```
+
+Install:
+```bash
+pip install -r requirements-graph.txt
+```
+
+### 2. Configure Neo4j
+
+Run Neo4j (Desktop or Aura). Save credentials to `.env`:
+```bash
+NEO4J_URI=neo4j+s://your-instance.databases.neo4j.io  # or bolt://localhost:7687
+NEO4J_USER=neo4j
+NEO4J_PASSWORD=your_password
+OPENAI_API_KEY=your_openai_key
+```
+
+### 3. Build the Graph
 
 Create `scripts/graph/build_graph.py` that:
 - loops over data/processed/chunks.jsonl
@@ -19,9 +43,12 @@ Create `scripts/graph/build_graph.py` that:
 ### Entity/Relation shape
 
 ```json
-{"entities": [{"name":"Policy A","type":"Policy"}],
- "relations":[{"src":"Policy A","type":"SUPERSEDES","dst":"Policy B"}]}
+{"entities": [{"name":"J-Pod","type":"Pod"}, {"name":"Chinook Salmon","type":"Prey"}],
+ "relations":[{"src":"J-Pod","type":"HUNTS","dst":"Chinook Salmon"}]}
 ```
+
+**Example entity types**: Orca, Pod, Location, Prey, Researcher, Behavior
+**Example relation types**: BELONGS_TO, HUNTS, LIVES_IN, OBSERVED_BY, MIGRATES_TO, COMMUNICATES_WITH
 
 ### Query pattern (GraphRAG retrieve)
 - Extract entities from the question (LLM).
@@ -30,13 +57,42 @@ Create `scripts/graph/build_graph.py` that:
 MATCH (e:Entity) WHERE e.name IN $entities
 MATCH p=(e)-[r*1..2]-(n) RETURN nodes(p) AS nodes, relationships(p) AS rels LIMIT 200
 ```
-- Summarize nodes/edges into bullet facts → feed LLM with a “use only these facts” prompt.
+- Summarize nodes/edges into bullet facts → feed LLM with a "use only these facts" prompt.
 
-### Add CLI
+### Run
+
+Build the knowledge graph:
 ```bash
 python scripts/graph/build_graph.py
-python scripts/graph/ask_graph.py "Which policy overrides MFA exceptions?"
 ```
+
+Query via CLI:
+```bash
+python scripts/graph/ask_graph.py "What prey species does J-Pod hunt?"
+python scripts/graph/ask_graph.py "What anatomical features help orcas hunt?"
+python scripts/graph/ask_graph.py "How do orcas communicate?"
+```
+
+### Verify in Neo4j Browser
+
+```cypher
+// Count nodes and relationships
+MATCH (n) RETURN count(n) as total_nodes;
+MATCH ()-[r]->() RETURN count(r) as total_relations;
+
+// Sample the graph
+MATCH (e:Entity)-[r]->(e2:Entity)
+RETURN e.name, type(r), e2.name
+LIMIT 10;
+```
+
+### Documentation
+
+See `docs/GraphRAG_Best_Practices.md` for:
+- Entity extraction design decisions
+- Query patterns and common pitfalls
+- Debugging guide
+- Best practices checklist
 
 # Phase 3: Data Pipeline Engineering + Reliability
 
