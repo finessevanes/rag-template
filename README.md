@@ -221,10 +221,45 @@ You’ll see a concise answer + Citations referring to the matching chunks/sourc
 ## 9. FAQ
 
 Q: Can we swap models/vector DB later?
-Yes. FAISS is the fastest “no-ops” start. You can move to pgvector/Pinecone later without changing the idea.
+Yes. FAISS is the fastest "no-ops" start. You can move to pgvector/Pinecone later without changing the idea.
 
 Q: Do we need GraphRAG now?
 No. Only add it when relationships (who owns what, what depends on what, timelines) matter.
 
 Q: Where to go to keep building?
 - [Phase 2: GraphRAG (entity/relationship retrievel)](./GraphRAG.md)
+
+## 10. Running Tests
+
+If you've implemented Phase 3 (Data Pipeline), you can run the unit tests:
+
+### Setup for Testing
+First, ensure the package structure is set up correctly:
+```bash
+# Create __init__.py files (required for Python imports)
+touch scripts/__init__.py
+touch scripts/pipeline/__init__.py
+touch tests/__init__.py
+```
+
+### Run Tests
+```bash
+# Install pytest if you haven't already
+pip install pytest
+
+# Run all tests with verbose output
+pytest tests/test_pipeline.py -v
+
+# Run a specific test
+pytest tests/test_pipeline.py::test_hash_consistency -v
+```
+
+### Expected Output
+```
+tests/test_pipeline.py::test_hash_consistency PASSED
+tests/test_pipeline.py::test_manifest_diff_new_file PASSED
+tests/test_pipeline.py::test_manifest_diff_changed_file PASSED
+tests/test_pipeline.py::test_chunk_determinism PASSED
+```
+
+If you see `ModuleNotFoundError: No module named 'scripts'`, make sure you created the `__init__.py` files above.

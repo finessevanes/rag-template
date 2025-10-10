@@ -204,6 +204,36 @@ chunk_id = f"{file_path}:::{i}"  # Same for same file/position
 
 ---
 
+## Setup: Python Package Structure
+
+**IMPORTANT**: Before implementing any components, you must create `__init__.py` files to make directories importable as Python packages.
+
+### Step 1: Create Package Structure
+
+Create empty `__init__.py` files in these directories:
+
+```bash
+# Create __init__.py files
+touch scripts/__init__.py
+touch scripts/pipeline/__init__.py
+touch tests/__init__.py
+```
+
+**Why this is necessary**:
+- Python requires `__init__.py` files to treat directories as packages
+- Without these files, imports like `from scripts.pipeline.file_scanner import hash_file` will fail with `ModuleNotFoundError`
+- The tests won't be able to import the pipeline modules
+
+**Verification**:
+```bash
+# Test that imports work
+python -c "from scripts.pipeline import file_scanner; print('✓ Package structure is correct')"
+```
+
+If you see an import error, double-check that all `__init__.py` files exist.
+
+---
+
 ## Implementation Components
 
 ### Component 1: File Discovery & Hashing
@@ -949,6 +979,8 @@ pip install pytest
 pytest tests/test_pipeline.py -v
 ```
 
+**Important**: If you encounter `ModuleNotFoundError: No module named 'scripts'`, ensure you've created the `__init__.py` files as described in the [Setup: Python Package Structure](#setup-python-package-structure) section.
+
 ### Integration Tests
 
 **Manual test checklist**:
@@ -1033,14 +1065,16 @@ pytest tests/test_pipeline.py -v
 ```
 gauntlet-prep/
 ├── scripts/
+│   ├── __init__.py             # Makes scripts a package
 │   └── pipeline/
-│       ├── __init__.py
+│       ├── __init__.py         # Makes pipeline a package
 │       ├── run.py              # Main orchestrator
 │       ├── file_scanner.py     # File discovery & hashing
 │       ├── manifest.py         # State management
 │       ├── metrics.py          # Performance tracking
 │       └── processor.py        # Chunking, embedding, indexing
 ├── tests/
+│   ├── __init__.py             # Makes tests a package
 │   └── test_pipeline.py        # Unit tests
 ├── data/
 │   ├── raw/                    # Source docs (input)
