@@ -18,12 +18,7 @@ class ManifestManager:
         return {
             "pipeline_version": "1.0.0",
             "last_run": None,
-            "files": {},
-            "totals": {
-                "files_processed": 0,
-                "total_chunks": 0,
-                "total_vectors": 0
-            }
+            "files": {}
         }
 
     def compute_diff(self, current_files: List[Dict]) -> Tuple[List, List, List, List]:
