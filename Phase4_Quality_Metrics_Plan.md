@@ -323,6 +323,41 @@ VERDICT: Do not deploy (faithfulness regression)
 
 ## Implementation Components
 
+### Setup: Environment Configuration
+
+**Before implementing the components**, set up your environment variables using a `.env` file:
+
+**Create `.env` file** in your project root:
+
+```bash
+# .env file
+OPENAI_API_KEY=your_openai_api_key_here
+NEO4J_URI=your_neo4j_uri  # If using GraphRAG
+NEO4J_USER=neo4j          # If using GraphRAG
+NEO4J_PASSWORD=your_password  # If using GraphRAG
+```
+
+**Install python-dotenv**:
+
+```bash
+pip install python-dotenv
+```
+
+**Why use `.env` instead of `export OPENAI_API_KEY=...`?**
+- ✅ Centralized configuration - one file for all API keys
+- ✅ Works across different terminals and sessions
+- ✅ Safer - easier to add `.env` to `.gitignore` (never commit API keys!)
+- ✅ Portable - same approach works on Mac, Linux, Windows
+- ✅ Consistent with GraphRAG setup (already using dotenv)
+
+**Important**: Add `.env` to your `.gitignore`:
+
+```bash
+echo ".env" >> .gitignore
+```
+
+---
+
 ### Component 1: Request Metrics Tracker
 
 **File**: `scripts/metrics/request_tracker.py`
@@ -532,9 +567,15 @@ print(f"   Similarity (avg): {metrics['similarity_mean']}")
 
 ### Component 2: Modified RAG Scripts with Tracking
 
-**File**: `rag_simple_instrumented.py` (or update your existing script)
+**File**: `rag_simple_instrumented.py`
 
 **Purpose**: Add timing and metrics collection to your RAG query flow.
+
+**Important**: Create this as a **new file** called `rag_simple_instrumented.py` rather than modifying your existing `rag_simple.py`. This allows you to:
+- Keep the original RAG script for comparison
+- Run A/B tests between instrumented and non-instrumented versions
+- Easily revert if needed
+- Compare performance overhead of metrics tracking
 
 **Key Changes**:
 
@@ -548,6 +589,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import List, Dict
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent))
@@ -557,6 +599,10 @@ import json
 import numpy as np
 import faiss
 from openai import OpenAI
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 # Configuration
 INDEX_PATH = "faiss.index"
@@ -668,7 +714,7 @@ Answer (3-6 sentences, then list citations as [n]):"""
 
 def main():
     # Initialize
-    client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
     tracker = RequestMetricsTracker()
 
     print("Loading index and chunks...")
@@ -769,7 +815,7 @@ if __name__ == "__main__":
 **Dependencies**:
 
 ```bash
-pip install ragas datasets
+pip install ragas datasets python-dotenv
 ```
 
 **Key Code**:
@@ -804,9 +850,13 @@ from ragas.metrics import (
 from datasets import Dataset
 import os
 from openai import OpenAI
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
 
 # Import your RAG functions
-from rag_simple import retrieve, generate_answer, load_index_and_chunks
+from rag_simple_instrumented import retrieve, generate_answer, load_index_and_chunks
 
 def load_questions(path: str) -> List[Dict]:
     """Load evaluation questions from JSONL."""
@@ -906,7 +956,7 @@ def main():
 
     # Initialize RAG
     print("Loading RAG system...")
-    client = OpenAI(api_key=os.environ["OPENAI_API_KEY"])
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
     index, chunks = load_index_and_chunks()
     print(f"Loaded {index.ntotal} vectors\n")
 
@@ -935,17 +985,28 @@ def main():
         ]
     )
 
+    # Extract scores - RAGAS returns a dict-like object
+    # Access the aggregated scores using the .scores attribute or compute means
+    import numpy as np
+
+    def get_mean_score(score_obj, metric_name):
+        """Extract mean score from RAGAS result."""
+        val = score_obj[metric_name]
+        if isinstance(val, (list, np.ndarray)):
+            return float(np.mean(val))
+        return float(val)
+
     # Compile report
     report = {
-        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "timestamp": datetime.now().isoformat() + "Z",
         "mode": args.mode,
         "k": args.k,
         "num_questions": len(questions),
         "scores": {
-            "faithfulness": float(scores["faithfulness"]),
-            "answer_correctness": float(scores["answer_correctness"]),
-            "context_precision": float(scores["context_precision"]),
-            "context_recall": float(scores["context_recall"])
+            "faithfulness": get_mean_score(scores, "faithfulness"),
+            "answer_correctness": get_mean_score(scores, "answer_correctness"),
+            "context_precision": get_mean_score(scores, "context_precision"),
+            "context_recall": get_mean_score(scores, "context_recall")
         },
         "questions": []
     }
