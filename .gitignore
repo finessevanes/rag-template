@@ -68,3 +68,5 @@ htmlcov/
 .dmypy.json
 dmypy.json
 
+:memory:
+eval/results/test.json
