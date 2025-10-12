@@ -70,3 +70,4 @@ dmypy.json
 
 :memory:
 eval/results/test.json
+data/api_keys.json
