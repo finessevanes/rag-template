@@ -10,3 +10,5 @@ index = None
 chunks = None
 openai_client = None
 metrics_tracker = None
+
+
