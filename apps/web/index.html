@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG Assistant</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header>
+            <h1>🐋 Orca Knowledge Assistant</h1>
+            <p>Ask questions about orcas using our RAG system</p>
+        </header>
+
+        <!-- Main content -->
+        <main>
+            <!-- Question input -->
+            <section class="question-section">
+                <label for="question">Your Question:</label>
+                <textarea
+                    id="question"
+                    placeholder="What do orcas eat?"
+                    rows="3"
+                ></textarea>
+
+                <!-- Mode toggle -->
+                <div class="mode-selector">
+                    <label>
+                        <input type="radio" name="mode" value="vector" checked>
+                        Vector Search
+                    </label>
+                    <label>
+                        <input type="radio" name="mode" value="graph">
+                        Graph Search
+                    </label>
+                </div>
+
+                <!-- Submit button -->
+                <button id="ask-btn" onclick="askQuestion()">
+                    Ask Question
+                </button>
+            </section>
+
+            <!-- Loading indicator -->
+            <div id="loading" class="loading hidden">
+                <div class="spinner"></div>
+                <p>Thinking...</p>
+            </div>
+
+            <!-- Answer section -->
+            <section id="answer-section" class="answer-section hidden">
+                <h2>Answer</h2>
+                <div id="answer" class="answer"></div>
+
+                <!-- Citations -->
+                <details class="citations">
+                    <summary>Citations (<span id="citation-count">0</span>)</summary>
+                    <div id="citations-list"></div>
+                </details>
+
+                <!-- Metrics -->
+                <details class="metrics">
+                    <summary>📊 Metrics</summary>
+                    <div id="metrics-display"></div>
+                </details>
+            </section>
+        </main>
+
+        <!-- Sidebar (optional - metrics summary) -->
+        <aside class="sidebar">
+            <h3>Session Stats</h3>
+            <div id="session-stats">
+                <p>Queries: <strong id="query-count">0</strong></p>
+                <p>Avg Latency: <strong id="avg-latency">-</strong></p>
+                <p>Total Cost: <strong id="total-cost">$0.00</strong></p>
+            </div>
+        </aside>
+    </div>
+
+    <script src="app.js?v=2"></script>
+</body>
+</html>

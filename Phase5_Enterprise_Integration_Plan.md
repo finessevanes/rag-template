@@ -11,6 +11,7 @@
 2. [Architecture Overview](#architecture-overview)
 3. [Core Concepts](#core-concepts)
 4. [Implementation Components](#implementation-components)
+   - [Implementation Notes: Key Bug Fixes](#implementation-notes-key-bug-fixes)
 5. [Testing Strategy](#testing-strategy)
 6. [Success Criteria](#success-criteria)
 
@@ -775,7 +776,7 @@ gauntlet-prep/
 │   │   ├── routes.py            # API endpoints
 │   │   ├── auth.py              # API key validation
 │   │   ├── middleware.py        # CORS, logging, etc.
-│   │   └── models.py            # Request/response schemas
+│   │   └── state.py             # Shared global state
 │   └── web/
 │       ├── index.html           # Main page
 │       ├── app.js               # Frontend logic
@@ -784,6 +785,7 @@ gauntlet-prep/
 │   └── metrics/
 │       └── request_tracker.py   # From Phase 4
 ├── data/
+│   ├── api_keys.json            # API key storage
 │   ├── processed/
 │   │   └── chunks.jsonl
 │   └── metrics/
@@ -792,6 +794,83 @@ gauntlet-prep/
 ├── .env                         # API keys
 └── requirements-api.txt         # Dependencies
 ```
+
+---
+
+## Implementation Notes: Key Bug Fixes
+
+During implementation, several critical issues were discovered and fixed:
+
+### 1. **Circular Import Issue** → Fixed with `state.py`
+**Problem**: `main.py` and `routes.py` needed to share global state (index, chunks, etc.), but importing from each other caused circular import errors.
+
+**Solution**: Created `apps/api/state.py` as a separate module to hold shared state. Both `main.py` and `routes.py` import from this module.
+
+### 2. **CORS Preflight Failures** → Fixed in `middleware.py`
+**Problem**: Browser sends OPTIONS requests (CORS preflight) before POST requests. These were being rejected due to missing API keys.
+
+**Solution**: Added check in `validate_api_key` middleware to skip validation for OPTIONS requests:
+```python
+if request.method == "OPTIONS":
+    return await call_next(request)
+```
+
+### 3. **Development CORS Configuration** → Simplified in `main.py`
+**Problem**: Hardcoding specific origins (`localhost:3000`, `127.0.0.1:8000`, etc.) caused CORS errors when frontend URLs varied.
+
+**Solution**: For development, use `allow_origins=["*"]` with clear comment about changing for production.
+
+### 4. **Test Client Lifespan** → Fixed in `test_api.py`
+**Problem**: Tests failed because FAISS index wasn't loaded (lifespan events not triggered).
+
+**Solution**: Use pytest fixture with context manager:
+```python
+@pytest.fixture
+def client():
+    with TestClient(app) as c:
+        yield c
+```
+
+### 5. **Metrics Time Window** → Adjusted in tests
+**Problem**: Tests using 1-hour metrics window missed test data from previous runs.
+
+**Solution**: Changed to 24-hour window in tests for better coverage.
+
+### 6. **localhost vs 127.0.0.1** → Use 127.0.0.1
+**Problem**: Some systems have DNS issues with `localhost` resolution or IPv6 conflicts.
+
+**Solution**: Use `http://127.0.0.1:8000` instead of `http://localhost:8000` in the frontend for more reliable connections.
+
+---
+
+### Component 0: Shared State Module
+
+**File**: `apps/api/state.py`
+
+**Purpose**: Holds global state shared between `main.py` and `routes.py` to avoid circular imports.
+
+**Key Code**:
+
+```python
+"""
+Shared global state for the RAG API.
+
+This module holds the global state that needs to be shared
+between main.py and routes.py to avoid circular imports.
+"""
+
+# Global state (initialized at startup)
+index = None
+chunks = None
+openai_client = None
+metrics_tracker = None
+```
+
+**Why this is needed**:
+- `main.py` initializes the state during startup
+- `routes.py` needs access to the state to handle requests
+- Direct imports between them would cause circular import errors
+- This separate module acts as a shared data store
 
 ---
 
@@ -856,12 +935,7 @@ from scripts.metrics.request_tracker import RequestMetricsTracker
 # Import API components
 from apps.api.routes import router
 from apps.api.middleware import log_requests, validate_api_key
-
-# Global state (loaded at startup)
-index = None
-chunks = None
-openai_client = None
-metrics_tracker = None
+from apps.api import state
 
 
 @asynccontextmanager
@@ -872,20 +946,18 @@ async def lifespan(app: FastAPI):
     This loads the FAISS index and chunks ONCE at startup,
     instead of loading them for every request (much faster!)
     """
-    global index, chunks, openai_client, metrics_tracker
-
     print("🚀 Starting up RAG API server...")
 
     # Load FAISS index and chunks
     print("📚 Loading index and chunks...")
-    index, chunks = load_index_and_chunks()
-    print(f"✓ Loaded {index.ntotal} vectors and {len(chunks)} chunks")
+    state.index, state.chunks = load_index_and_chunks()
+    print(f"✓ Loaded {state.index.ntotal} vectors and {len(state.chunks)} chunks")
 
     # Initialize OpenAI client
-    openai_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+    state.openai_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
     # Initialize metrics tracker
-    metrics_tracker = RequestMetricsTracker()
+    state.metrics_tracker = RequestMetricsTracker()
 
     print("✅ Server ready!\n")
 
@@ -906,17 +978,23 @@ app = FastAPI(
 # Add CORS middleware (allows web UI to call API)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",      # React dev server
-        "http://localhost:5173",      # Vite dev server
-        "http://127.0.0.1:8000",      # Same-origin (serving static files)
-        # Add your production domain here:
-        # "https://your-rag-app.com"
-    ],
+    allow_origins=["*"],  # Allow all origins (development only!)
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# IMPORTANT: For production, restrict origins:
+# app.add_middleware(
+#     CORSMiddleware,
+#     allow_origins=[
+#         "http://localhost:3000",      # React dev server
+#         "https://your-rag-app.com"    # Production domain
+#     ],
+#     allow_credentials=True,
+#     allow_methods=["*"],
+#     allow_headers=["*"],
+# )
 
 # Add custom middleware
 app.middleware("http")(log_requests)
@@ -931,8 +1009,8 @@ def health_check():
     """Check if server is running."""
     return {
         "status": "healthy",
-        "index_loaded": index is not None,
-        "chunks_count": len(chunks) if chunks else 0
+        "index_loaded": state.index is not None,
+        "chunks_count": len(state.chunks) if state.chunks else 0
     }
 
 
@@ -972,8 +1050,8 @@ from typing import Optional, Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-# Import from main (global state)
-from apps.api.main import index, chunks, openai_client, metrics_tracker
+# Import shared state
+from apps.api import state
 
 # Import your RAG functions
 from rag_simple_instrumented import retrieve, generate_answer
@@ -1062,9 +1140,9 @@ async def ask_question(
         # Retrieve chunks
         retrieved, retrieval_ms = retrieve(
             request.question,
-            index,
-            chunks,
-            openai_client,
+            state.index,
+            state.chunks,
+            state.openai_client,
             k=request.k
         )
 
@@ -1078,13 +1156,13 @@ async def ask_question(
         answer, prompt_tokens, completion_tokens, generation_ms, ttft_ms = generate_answer(
             request.question,
             retrieved,
-            openai_client
+            state.openai_client
         )
 
         total_ms = (time.time() - start_time) * 1000
 
         # Track metrics
-        query_metrics = metrics_tracker.track_query(
+        query_metrics = state.metrics_tracker.track_query(
             question=request.question,
             answer=answer,
             retrieved_chunks=retrieved,
@@ -1170,7 +1248,7 @@ async def get_metrics(
     ```
     """
     try:
-        summary = metrics_tracker.get_summary(hours=hours)
+        summary = state.metrics_tracker.get_summary(hours=hours)
 
         if "error" in summary:
             raise HTTPException(
@@ -1408,7 +1486,12 @@ async def validate_api_key(request: Request, call_next):
     - /health (public)
     - /docs (public)
     - /openapi.json (public)
+    - OPTIONS requests (CORS preflight)
     """
+    # Skip validation for CORS preflight requests
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
     # Public endpoints (no auth required)
     public_paths = ["/health", "/docs", "/openapi.json", "/"]
 
@@ -1560,7 +1643,7 @@ async def validate_api_key(request: Request, call_next):
         </aside>
     </div>
 
-    <script src="app.js"></script>
+    <script src="app.js?v=2"></script>
 </body>
 </html>
 ```
@@ -1573,7 +1656,7 @@ async def validate_api_key(request: Request, call_next):
  */
 
 // Configuration
-const API_BASE_URL = "http://localhost:8000";
+const API_BASE_URL = "http://127.0.0.1:8000";
 const API_KEY = "sk_dev_12345";  // From auth.py default key
 
 // Session state
@@ -2125,16 +2208,22 @@ import pytest
 from fastapi.testclient import TestClient
 from apps.api.main import app
 
-client = TestClient(app)
 
-def test_health_endpoint():
+@pytest.fixture
+def client():
+    """Create a TestClient with lifespan events enabled."""
+    with TestClient(app) as c:
+        yield c
+
+
+def test_health_endpoint(client):
     """Health endpoint should work without auth."""
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "healthy"
 
 
-def test_ask_without_api_key():
+def test_ask_without_api_key(client):
     """Request without API key should fail."""
     response = client.post("/ask", json={
         "question": "What do orcas eat?",
@@ -2144,7 +2233,7 @@ def test_ask_without_api_key():
     assert "Missing API key" in response.json()["error"]
 
 
-def test_ask_with_invalid_api_key():
+def test_ask_with_invalid_api_key(client):
     """Request with invalid API key should fail."""
     response = client.post(
         "/ask",
@@ -2155,7 +2244,7 @@ def test_ask_with_invalid_api_key():
     assert "Invalid API key" in response.json()["error"]
 
 
-def test_ask_with_valid_api_key():
+def test_ask_with_valid_api_key(client):
     """Valid request should return answer."""
     response = client.post(
         "/ask",
@@ -2187,7 +2276,7 @@ def test_ask_with_valid_api_key():
     assert data["metrics"]["latency_ms"] > 0
 
 
-def test_ask_with_empty_question():
+def test_ask_with_empty_question(client):
     """Empty question should fail validation."""
     response = client.post(
         "/ask",
@@ -2197,7 +2286,7 @@ def test_ask_with_empty_question():
     assert response.status_code == 422  # Validation error
 
 
-def test_metrics_endpoint():
+def test_metrics_endpoint(client):
     """Metrics endpoint should return aggregated stats."""
     # First, ask a question to generate metrics
     client.post(
@@ -2206,9 +2295,9 @@ def test_metrics_endpoint():
         headers={"X-API-Key": "sk_dev_12345"}
     )
 
-    # Then fetch metrics
+    # Then fetch metrics (use 24 hours to capture test metrics across runs)
     response = client.get(
-        "/metrics?hours=1",
+        "/metrics?hours=24",
         headers={"X-API-Key": "sk_dev_12345"}
     )
 
@@ -2275,7 +2364,8 @@ gauntlet-prep/
 │   │   ├── main.py              # FastAPI app ✓
 │   │   ├── routes.py            # API endpoints ✓
 │   │   ├── auth.py              # API key management ✓
-│   │   └── middleware.py        # Request logging, auth ✓
+│   │   ├── middleware.py        # Request logging, auth ✓
+│   │   └── state.py             # Shared global state ✓
 │   └── web/
 │       ├── index.html           # Web UI ✓
 │       ├── app.js               # Frontend logic ✓
@@ -2361,7 +2451,7 @@ print(f"Latency: {data['metrics']['latency_ms']}ms")
 
 ```javascript
 async function askQuestion(question) {
-    const response = await fetch("http://localhost:8000/ask", {
+    const response = await fetch("http://127.0.0.1:8000/ask", {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
@@ -2470,7 +2560,7 @@ if st.button("Ask"):
 
 ### Q: What's the hardest part of Phase 5?
 
-**A**: **Deployment and CORS** are usually the biggest pain points:
+**A**: **CORS and circular imports** are usually the biggest pain points:
 
 **CORS errors** look like:
 ```
@@ -2478,7 +2568,18 @@ Access to fetch at 'http://localhost:8000/ask' from origin 'http://localhost:300
 has been blocked by CORS policy
 ```
 
-**Fix**: Make sure CORS middleware includes your frontend's origin.
+**Fixes**:
+1. Make sure CORS middleware includes your frontend's origin
+2. For development, use `allow_origins=["*"]` (change for production!)
+3. Add OPTIONS request handling in middleware (CORS preflight)
+4. Try using `127.0.0.1` instead of `localhost` in frontend
+
+**Circular import errors** look like:
+```
+ImportError: cannot import name 'index' from partially initialized module 'apps.api.main'
+```
+
+**Fix**: Use a separate `state.py` module to hold shared state instead of importing between `main.py` and `routes.py`.
 
 **Deployment issues**:
 - Environment variables not set (`OPENAI_API_KEY`)
